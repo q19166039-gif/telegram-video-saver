@@ -1,0 +1,12 @@
+# 凭据与运行时状态，禁止入库
+.env
+state.json
+run.log
+tmp/
+ds_payload.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
