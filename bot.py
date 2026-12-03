@@ -132,17 +132,16 @@ def container_size(path):
     except Exception:
         return None
 
-def _container_bytes():
-    """videos 已落盘总量 + temp 中最大单文件（当前正在下载的那一个）"""
-    cmd = ("v=$(find %s/videos -type f -exec stat -c %%s {} + 2>/dev/null | awk '{s+=$1} END{print s+0}'); "
-           "t=$(find %s/temp -type f -exec stat -c %%s {} + 2>/dev/null | sort -n | tail -1); "
-           "[ -z \"$t\" ] && t=0; echo $((v+t))") % (DATA_DIR, DATA_DIR)
+def _container_total():
+    """容器内 temp + videos 当前总字节数"""
+    cmd = ("find %s/temp %s/videos -type f -exec stat -c %%s {} + 2>/dev/null | "
+           "awk '{s+=$1} END{print s+0}'") % (DATA_DIR, DATA_DIR)
     try:
         p = subprocess.run(["docker", "exec", CONTAINER, "sh", "-c", cmd],
                            capture_output=True, text=True, timeout=20)
         return int((p.stdout or "0").strip() or 0)
     except Exception:
-        return None
+        return 0
 
 def wait_file_ready(file_id, chat_id, message_id, size_hint, filename):
     """后台线程调 getFile（local 模式会阻塞到文件落地），主线程按字节数刷进度"""
@@ -160,6 +159,7 @@ def wait_file_ready(file_id, chat_id, message_id, size_hint, filename):
 
     threading.Thread(target=_get, daemon=True).start()
     start = time.time()
+    base = _container_total()   # 任务开始时的基数，排除 temp 里的历史残留
     last_edit = 0.0
     limit = 1800
     while time.time() - start < limit:
@@ -172,7 +172,7 @@ def wait_file_ready(file_id, chat_id, message_id, size_hint, filename):
             size = container_size(path)
             if size and (not size_hint or size >= size_hint):
                 return path, size
-        got = _container_bytes() or 0
+        got = max(0, _container_total() - base)
         total = size_hint or 0
         now = time.time()
         if now - last_edit >= EDIT_EVERY:
